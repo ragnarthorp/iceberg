@@ -1,0 +1,596 @@
+<!DOCTYPE html>
+<html lang="is">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Titanic: The Fatal Approach (Stjörnubjart)</title>
+    <style>
+        body {
+            font-family: 'Courier New', Courier, monospace;
+            background-color: #050505;
+            color: #ccc;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            margin: 0;
+            padding: 10px;
+            user-select: none;
+            overflow-y: hidden; /* Prevent scrollbars in fullscreen */
+        }
+
+        h1 {
+            color: #d4af37;
+            text-transform: uppercase;
+            letter-spacing: 3px;
+            font-size: 1.5rem;
+            margin-bottom: 5px;
+            text-align: center;
+        }
+
+        .main-layout {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 20px;
+            width: 100%;
+            max-width: 1200px;
+        }
+
+        /* VIEWPORT WRAPPER */
+        #viewport-wrapper {
+            position: relative;
+            width: 800px;
+            height: 600px;
+            background: #000;
+            margin: 0 auto;
+            overflow: hidden;
+            border: 1px solid #222;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            background: #000;
+            cursor: pointer;
+        }
+
+        /* Fullscreen styles */
+        #viewport-wrapper:fullscreen {
+            width: 100vw;
+            height: 100vh;
+            border: none;
+        }
+
+        /* Vignette Overlay */
+        .vignette {
+            position: absolute;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: radial-gradient(circle, transparent 55%, rgba(0,0,0,1) 100%);
+            pointer-events: none;
+            z-index: 5;
+        }
+
+        /* HUD */
+        .hud {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            text-align: center;
+            z-index: 10;
+            text-shadow: 0 2px 4px #000;
+            pointer-events: none;
+        }
+        .hud-time { font-size: 2rem; color: #d4af37; font-weight: bold; }
+        .hud-dist { font-size: 1.2rem; color: #fff; opacity: 0.8; }
+        .hud-alert { 
+            color: red; font-size: 3rem; font-weight: bold; 
+            display: none; 
+            margin-top: 20px;
+            animation: flash 0.5s infinite; 
+        }
+
+        @keyframes flash { 0% {opacity:1;} 50% {opacity:0;} 100% {opacity:1;} }
+
+        /* IN-SCREEN CONTROLS */
+        .screen-controls {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            width: 100%;
+            background: linear-gradient(to top, rgba(0,0,0,0.9), transparent);
+            padding: 20px 20px 10px 20px;
+            box-sizing: border-box;
+            z-index: 20;
+            transition: opacity 0.5s;
+            opacity: 1;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        input[type="range"].timeline-slider {
+            width: 100%;
+            height: 6px;
+            background: rgba(255,255,255,0.2);
+            border-radius: 3px;
+            accent-color: #d4af37;
+            cursor: pointer;
+        }
+
+        .control-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .buttons-group { display: flex; gap: 10px; }
+
+        button {
+            background: rgba(255,255,255,0.1);
+            color: #fff;
+            border: 1px solid rgba(255,255,255,0.3);
+            padding: 8px 15px;
+            cursor: pointer;
+            font-family: inherit;
+            font-weight: bold;
+            font-size: 0.9rem;
+            border-radius: 4px;
+        }
+        button:hover { background: rgba(255,255,255,0.3); border-color: #fff; }
+        button.active { background: #d4af37; color: #000; border-color: #d4af37; }
+
+        /* SETTINGS PANEL */
+        .settings-area {
+            width: 800px;
+            margin-top: 10px;
+            background: #151515;
+            padding: 15px;
+            border: 1px solid #333;
+        }
+
+        label { display: flex; justify-content: space-between; font-size: 0.8em; color: #aaa; margin-top: 5px;}
+        input[type="range"] { width: 100%; accent-color: #d4af37; cursor: pointer; margin-bottom: 5px; }
+
+    </style>
+</head>
+<body>
+
+    <h1>Titanic: The Fatal Approach</h1>
+    <p style="font-size: 0.8em; color: #666; margin-top: -5px;">(SPACE til að spila/pása • Bjöllur hringja við ísjaka)</p>
+
+    <div class="main-layout">
+        
+        <div id="viewport-wrapper">
+            <canvas id="viewCanvas" width="800" height="600"></canvas>
+            <div class="vignette"></div>
+            
+            <div class="hud">
+                <div class="hud-time" id="hud-time">23:30:00</div>
+                <div class="hud-dist" id="hud-dist">7.000 m</div>
+                <div class="hud-alert" id="hud-alert">ÁREKSTUR!</div>
+            </div>
+
+            <div class="screen-controls" id="screenControls">
+                <input type="range" id="timeline" class="timeline-slider" min="0" max="600" value="0">
+                <div class="control-row">
+                    <div class="buttons-group">
+                        <button id="btn-playpause">PLAY</button>
+                        <span style="width:10px"></span>
+                        <button class="speed-btn active" data-speed="1">1x</button>
+                        <button class="speed-btn" data-speed="5">5x</button>
+                        <button class="speed-btn" data-speed="10">10x</button>
+                    </div>
+                    <button id="btn-fullscreen">⛶ Fullskjár</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="settings-area">
+            <h3 style="margin-top:0; color:#fff; font-size:1em; border-bottom:1px solid #444; padding-bottom:5px;">Aðstæður</h3>
+            <label>Tunglsljós <span id="val-moon">0%</span></label>
+            <input type="range" id="moon" min="0" max="100" value="0">
+            <label>Vindur <span id="val-wind">0 kn</span></label>
+            <input type="range" id="wind" min="0" max="30" value="0">
+            <label>Hitahvarf (Fata Morgana) <span id="val-temp">Max</span></label>
+            <input type="range" id="tempDiff" min="0" max="15" value="15">
+        </div>
+
+    </div>
+
+    <script>
+        const canvas = document.getElementById('viewCanvas');
+        const ctx = canvas.getContext('2d');
+        const wrapper = document.getElementById('viewport-wrapper');
+        const controlsDiv = document.getElementById('screenControls');
+
+        const hudTime = document.getElementById('hud-time');
+        const hudDist = document.getElementById('hud-dist');
+        const hudAlert = document.getElementById('hud-alert');
+        const timeline = document.getElementById('timeline');
+        const playPauseBtn = document.getElementById('btn-playpause');
+        
+        const moonSlider = document.getElementById('moon');
+        const windSlider = document.getElementById('wind');
+        const tempSlider = document.getElementById('tempDiff');
+
+        let currentTime = 0; 
+        let isPlaying = false;
+        let playbackSpeed = 1;
+        let lastFrameTime = 0;
+        let bellsRung = false; 
+        let controlsTimeout;
+
+        const TOTAL_SECONDS = 600; 
+        const SPEED_MS = 11.575; 
+        const EARTH_ROTATION_DEG_PER_SEC = 0.00417; 
+        const BELL_TRIGGER_TIME = 563; 
+
+        // --- AUDIO ---
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        let audioCtx;
+
+        function initAudio() {
+            if (!audioCtx) audioCtx = new AudioContext();
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+        }
+
+        function playShipBell() {
+            if (!audioCtx) return;
+            const t = audioCtx.currentTime;
+            const osc = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(650, t);
+            osc.frequency.exponentialRampToValueAtTime(640, t + 1.5);
+            gainNode.gain.setValueAtTime(0, t);
+            gainNode.gain.linearRampToValueAtTime(0.5, t + 0.02);
+            gainNode.gain.exponentialRampToValueAtTime(0.001, t + 2.5);
+            osc.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+            osc.start(t);
+            osc.stop(t + 3);
+        }
+
+        function triggerAlarmSequence() {
+            initAudio(); 
+            playShipBell();
+            setTimeout(() => playShipBell(), 800);
+            setTimeout(() => playShipBell(), 1600);
+        }
+
+        // --- RESIZE ---
+        function resize() {
+            if (document.fullscreenElement) {
+                canvas.width = window.innerWidth;
+                canvas.height = window.innerHeight;
+            } else {
+                canvas.width = 800;
+                canvas.height = 600;
+            }
+        }
+        window.addEventListener('resize', resize);
+        document.addEventListener('fullscreenchange', resize);
+        resize();
+
+        // --- CONTROLS ---
+        function togglePlay() {
+            isPlaying = !isPlaying;
+            playPauseBtn.innerText = isPlaying ? "PAUSE" : "PLAY";
+            if(isPlaying) initAudio();
+        }
+
+        wrapper.addEventListener('mousemove', () => {
+            controlsDiv.style.opacity = 1;
+            clearTimeout(controlsTimeout);
+            controlsTimeout = setTimeout(() => {
+                if (isPlaying) controlsDiv.style.opacity = 0; 
+            }, 2500);
+        });
+
+        canvas.addEventListener('click', togglePlay);
+        document.addEventListener('keydown', (e) => {
+            if (e.code === 'Space') {
+                e.preventDefault();
+                togglePlay();
+            }
+        });
+        playPauseBtn.onclick = (e) => { e.stopPropagation(); togglePlay(); };
+        document.getElementById('btn-fullscreen').onclick = () => {
+            if (!document.fullscreenElement) wrapper.requestFullscreen();
+            else document.exitFullscreen();
+        };
+        document.querySelectorAll('.speed-btn').forEach(btn => {
+            btn.onclick = (e) => {
+                e.stopPropagation();
+                document.querySelectorAll('.speed-btn').forEach(b => b.classList.remove('active'));
+                e.target.classList.add('active');
+                playbackSpeed = parseInt(e.target.getAttribute('data-speed'));
+            };
+        });
+        timeline.addEventListener('input', (e) => {
+            currentTime = parseInt(e.target.value);
+            if (currentTime < BELL_TRIGGER_TIME) bellsRung = false;
+            isPlaying = false;
+            playPauseBtn.innerText = "PLAY";
+        });
+        timeline.addEventListener('mousedown', (e) => e.stopPropagation());
+
+        [moonSlider, windSlider, tempSlider].forEach(el => {
+            el.addEventListener('input', () => {
+                document.getElementById('val-moon').innerText = moonSlider.value + "%";
+                document.getElementById('val-wind').innerText = windSlider.value + " kn";
+                document.getElementById('val-temp').innerText = tempSlider.value > 8 ? "Mikið" : "Lítið";
+            });
+        });
+
+        // --- STAR GENERATION (UNUSUALLY STARRY NIGHT) ---
+        const stars = [];
+        
+        function generateStars() {
+            // 1. The Real Bright Stars (Akkeri)
+            // Gemini (Castor/Pollux), Auriga (Capella), Orion (Betelgeuse)
+            const brightStars = [
+                { az: 266, alt: 32, mag: 1.1, color: "#ffddaa" }, // Pollux
+                { az: 270, alt: 35, mag: 1.5, color: "#ffffff" }, // Castor
+                { az: 305, alt: 20, mag: 0.1, color: "#ffecaa" }, // Capella
+                { az: 300, alt: 22, mag: 1.9, color: "#ffffff" }, // Menkalinan
+                { az: 255, alt: 4, mag: 0.5, color: "#ff8888" },  // Betelgeuse (Low)
+                { az: 260, alt: 12, mag: 1.6, color: "#ddeeff" }, // Bellatrix
+                { az: 245, alt: 18, mag: 0.4, color: "#fff5cc" }, // Procyon
+                { az: 280, alt: 45, mag: 1.0, color: "#ffaa88" }, // Mars (approx)
+            ];
+            
+            // Add Bright stars
+            brightStars.forEach(s => stars.push(s));
+
+            // 2. Procedural Fill (The "Glittering Dome")
+            // Create 1500 dim stars to represent the densely packed sky
+            for (let i = 0; i < 1500; i++) {
+                // Random Azimuth: Focus on the West/NorthWest View (200 to 340 degrees)
+                let az = 200 + Math.random() * 140; 
+                
+                // Random Altitude: 0 to 90 degrees
+                let alt = Math.random() * 90;
+
+                // Magnitude: Distribution weighted towards dimmer stars (4 to 6.5)
+                // Few stars are mag 2-3, many are mag 5-6
+                let mag = 2.5 + Math.random() * 4; 
+                if (Math.random() > 0.8) mag = 4.5 + Math.random() * 2; // Bias to dim
+
+                // Color: Mostly white/blueish (hot stars) or faint yellow
+                let colors = ["#ffffff", "#ddeeff", "#fff", "#ccddee", "#ffffee"];
+                let color = colors[Math.floor(Math.random() * colors.length)];
+
+                stars.push({ az, alt, mag, color, twinkleOffset: Math.random() * 10 });
+            }
+        }
+        
+        generateStars(); // Run once
+
+        function formatTime(seconds) {
+            let start = new Date(1912, 3, 14, 23, 30, 0);
+            start.setSeconds(start.getSeconds() + seconds);
+            let h = start.getHours().toString().padStart(2, '0');
+            let m = start.getMinutes().toString().padStart(2, '0');
+            let s = start.getSeconds().toString().padStart(2, '0');
+            return `${h}:${m}:${s}`;
+        }
+
+        function getCanvasCoordinates(az, alt) {
+            const centerAz = 266; 
+            const fov = 60; 
+            const pixelsPerDegreeX = canvas.width / fov;
+            const pixelsPerDegreeY = canvas.height / fov;
+            const horizonY = canvas.height / 2;
+            const centerX = canvas.width / 2;
+            let x = centerX + (az - centerAz) * pixelsPerDegreeX;
+            let y = horizonY - (alt * pixelsPerDegreeY);
+            return {x, y};
+        }
+
+        function update(timestamp) {
+            if (!lastFrameTime) lastFrameTime = timestamp;
+            const delta = (timestamp - lastFrameTime) / 1000; 
+            lastFrameTime = timestamp;
+
+            if (isPlaying) {
+                currentTime += delta * playbackSpeed;
+                if (currentTime >= TOTAL_SECONDS) {
+                    currentTime = TOTAL_SECONDS;
+                    isPlaying = false;
+                    playPauseBtn.innerText = "PLAY";
+                }
+                timeline.value = currentTime;
+            }
+
+            if (currentTime >= BELL_TRIGGER_TIME && !bellsRung && isPlaying) {
+                triggerAlarmSequence();
+                bellsRung = true;
+            }
+
+            hudTime.innerText = formatTime(currentTime);
+            let dist = Math.max(0, (TOTAL_SECONDS - currentTime) * SPEED_MS);
+            hudDist.innerText = Math.round(dist).toLocaleString('is-IS') + " m";
+
+            if (dist <= 0) {
+                hudAlert.style.display = 'block';
+                hudTime.style.color = 'red';
+            } else {
+                hudAlert.style.display = 'none';
+                hudTime.style.color = '#d4af37';
+            }
+
+            drawScene(dist, currentTime, timestamp);
+            requestAnimationFrame(update);
+        }
+
+        function drawScene(distance, time, timestamp) {
+            const w = canvas.width;
+            const h = canvas.height;
+            const horizonY = h / 2;
+
+            const moonIntensity = parseInt(moonSlider.value) / 100;
+            const windSpeed = parseInt(windSlider.value);
+            const tempDiff = parseInt(tempSlider.value);
+
+            // 1. SKY & SEA BACKGROUND
+            let skyBase = 5 + (moonIntensity * 40);
+            // Deep midnight blue for the "more stars than darkness" feel
+            let skyGrad = ctx.createLinearGradient(0, 0, 0, horizonY);
+            skyGrad.addColorStop(0, `rgb(0, 2, 10)`); // Darker zenith
+            skyGrad.addColorStop(1, `rgb(2, 4, 15)`); // Horizon
+            ctx.fillStyle = skyGrad;
+            ctx.fillRect(0, 0, w, horizonY);
+
+            let seaGrad = ctx.createLinearGradient(0, horizonY, 0, h);
+            seaGrad.addColorStop(0, `rgb(1, 1, 3)`);
+            seaGrad.addColorStop(1, `rgb(0, 0, 0)`);
+            ctx.fillStyle = seaGrad;
+            ctx.fillRect(0, horizonY, w, h - horizonY);
+
+            // 2. CALCULATE OBSTACLES
+            let hazeHeightPixels = (tempDiff > 0) ? (tempDiff / 60) * (h/2) : 0;
+            let hazeTopY = horizonY - hazeHeightPixels;
+
+            let focalLength = w * 0.8; 
+            let bergRealHeight = 20; 
+            let bergRealWidth = 30; 
+            let drawDist = Math.max(10, distance);
+            let bergH = (bergRealHeight / drawDist) * focalLength;
+            let bergW = (bergRealWidth / drawDist) * focalLength; 
+            let bergX = w / 2; 
+            let bergBaseY = horizonY + (bergH * 0.05);
+
+            let bergLeft = bergX - bergW;
+            let bergRight = bergX + bergW*0.8;
+            let bergPeakY = bergBaseY - bergH;
+
+            // 3. DRAW 1500 STARS
+            let rotationDrop = time * EARTH_ROTATION_DEG_PER_SEC; 
+
+            // Optimization: Set base star style once
+            ctx.fillStyle = "#fff";
+
+            for(let i=0; i<stars.length; i++) {
+                let star = stars[i];
+                let currentAlt = star.alt - rotationDrop;
+                
+                // Skip if obviously off screen to save CPU
+                if (currentAlt < -5 || currentAlt > 90) continue;
+
+                const pos = getCanvasCoordinates(star.az, currentAlt);
+
+                if (pos.x > 0 && pos.x < w && pos.y > 0 && pos.y < h) {
+                    
+                    // Size calculation
+                    let size = Math.max(0.4, (2.5 - star.mag) * (w/1000));
+                    if (star.mag > 4) size = 0.6; // Small dots for faint stars
+
+                    // Twinkle Math
+                    // Only twinkle if near horizon or very bright
+                    let twinkle = 1;
+                    if (star.mag < 3) {
+                         twinkle = 0.8 + Math.sin(timestamp * 0.005 + star.az) * 0.2;
+                    }
+
+                    // DRAW STAR (SKY)
+                    if (pos.y < horizonY) {
+                        ctx.fillStyle = star.color;
+                        ctx.globalAlpha = (star.mag > 4 ? 0.6 : 0.9) * twinkle;
+                        ctx.beginPath();
+                        ctx.arc(pos.x, pos.y, size, 0, Math.PI*2);
+                        ctx.fill();
+                    }
+
+                    // DRAW REFLECTION (SEA)
+                    if (windSpeed < 8 && pos.y < horizonY) {
+                        let distFromHorizon = horizonY - pos.y;
+                        let refY = horizonY + distFromHorizon;
+                        
+                        // Check Obstacles
+                        let isObscuredByHaze = (pos.y > hazeTopY);
+                        let isBehindBerg = (pos.x > bergLeft && pos.x < bergRight && pos.y > bergPeakY);
+
+                        if (!isObscuredByHaze && !isBehindBerg && refY < h) {
+                            let distortion = windSpeed * 2;
+                            let refAlpha = (0.5 - (windSpeed/20));
+                            // Dim reflection slightly
+                            refAlpha *= 0.7; 
+
+                            if(refAlpha > 0) {
+                                ctx.globalAlpha = refAlpha * twinkle;
+                                ctx.beginPath();
+                                ctx.ellipse(pos.x, refY, size, size + distortion, 0, 0, Math.PI*2);
+                                ctx.fill();
+                            }
+                        }
+                    }
+                }
+            }
+            ctx.globalAlpha = 1.0;
+
+            // 4. DRAW ICEBERG
+            let baseColorVal = 3 + (moonIntensity * 50);
+            ctx.fillStyle = `rgb(${baseColorVal}, ${baseColorVal}, ${baseColorVal + 5})`;
+            
+            // Silhouette check: If moon is 0, berg is darker than sky/haze
+            if (moonIntensity < 0.1) ctx.fillStyle = "#020202"; 
+
+            ctx.beginPath();
+            ctx.moveTo(bergX - bergW, bergBaseY);
+            ctx.lineTo(bergX - bergW*0.2, bergBaseY - bergH); 
+            ctx.lineTo(bergX + bergW*0.8, bergBaseY);
+            ctx.closePath();
+            ctx.fill();
+
+            if (windSpeed > 3 && distance < 2000) {
+                let waveAlpha = Math.min(1, (1000/distance)) * (windSpeed/30);
+                ctx.strokeStyle = `rgba(255, 255, 255, ${waveAlpha})`;
+                ctx.lineWidth = Math.max(1, bergW * 0.05);
+                ctx.beginPath();
+                ctx.moveTo(bergX - bergW - 5, bergBaseY);
+                ctx.lineTo(bergX + bergW + 5, bergBaseY);
+                ctx.stroke();
+            }
+
+            // 5. DRAW FATA MORGANA / HAZE
+            if (tempDiff > 0) {
+                let visibilityThreshold = 600; 
+                let obscurationFactor = Math.min(1, (distance - 200) / visibilityThreshold); 
+                if (obscurationFactor < 0) obscurationFactor = 0;
+                
+                let hazeStrength = (tempDiff / 15);
+                let totalHazeOpacity = obscurationFactor * hazeStrength; 
+
+                let hazeGrad = ctx.createLinearGradient(0, hazeTopY, 0, horizonY + 5);
+                hazeGrad.addColorStop(0, "rgba(2, 2, 10, 0)");
+                hazeGrad.addColorStop(0.4, `rgba(5, 5, 15, ${totalHazeOpacity})`); 
+                hazeGrad.addColorStop(1, `rgba(2, 2, 5, ${totalHazeOpacity})`);
+                
+                ctx.fillStyle = hazeGrad;
+                ctx.fillRect(0, hazeTopY, w, hazeHeightPixels + 10);
+                
+                if (tempDiff > 10) {
+                     let falseHorizonOpacity = Math.min(1, distance / 1200); 
+                     ctx.fillStyle = `rgba(3, 3, 8, ${falseHorizonOpacity * 0.98})`;
+                     let falseHHeight = hazeHeightPixels * 0.6;
+                     ctx.fillRect(0, horizonY - falseHHeight, w, falseHHeight);
+                }
+            }
+        }
+
+        // Init
+        [moonSlider, windSlider, tempSlider].forEach(el => {
+            el.addEventListener('input', () => {
+                document.getElementById('val-moon').innerText = moonSlider.value + "%";
+                document.getElementById('val-wind').innerText = windSlider.value + " kn";
+                document.getElementById('val-temp').innerText = tempSlider.value > 8 ? "Mikið" : "Lítið";
+            });
+        });
+        requestAnimationFrame(update);
+
+    </script>
+</body>
+</html>
